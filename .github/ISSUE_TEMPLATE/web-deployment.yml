@@ -1,0 +1,90 @@
+# Marrow Web only. Submitting this issue appends one row to the deployment
+# Google Sheet via .github/workflows/web-deployment-log.yaml, which matches
+# fields by label text - keep the labels in sync with it.
+name: Marrow Web deployment
+description: Log a Marrow Web deployment to the deployment sheet.
+title: "Marrow Web deploy: "
+body:
+  - type: input
+    id: email
+    attributes:
+      label: Email Address
+      placeholder: you@dailyrounds.org
+    validations:
+      required: true
+
+  # Must not be "Deployment Name / Release Name": deployment-log-sheet.yaml
+  # triggers on that heading and would log the same deployment twice.
+  - type: input
+    id: release_name
+    attributes:
+      label: Web Release Name
+    validations:
+      required: true
+
+  - type: textarea
+    id: release_info
+    attributes:
+      label: Release Info (summary)
+      description: What's in this release, in a sentence or two.
+    validations:
+      required: true
+
+  - type: input
+    id: release_version
+    attributes:
+      label: Release Version / Commit ID
+    validations:
+      required: true
+
+  - type: input
+    id: rollback_info
+    attributes:
+      label: Rollback Info
+      description: Version or commit ID to go back to.
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity/Impact
+      options:
+        - Low
+        - Medium
+        - High
+        - Critical
+    validations:
+      required: true
+
+  - type: input
+    id: deployment_date
+    attributes:
+      label: Deployment Date
+      description: Leave blank to use today's date.
+      placeholder: "YYYY-MM-DD"
+
+  - type: dropdown
+    id: deployment_slot
+    attributes:
+      label: Deployment Slot
+      options:
+        - "2 PM"
+        - ADHOC
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment_type
+    attributes:
+      label: Deployment type
+      options:
+        - Regular
+        - Hotfix
+        - Emergency
+        - Rollback
+        - Other
+      default: 0
+
+  - type: textarea
+    id: other_comments
+    attributes:
+      label: Other comments

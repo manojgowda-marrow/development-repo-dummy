@@ -1,0 +1,101 @@
+name: Web Deployment Log
+
+# Marrow Web version of deployment-log-sheet.yaml. Runs when a "Marrow Web
+# deployment" issue (.github/ISSUE_TEMPLATE/web-deployment.yml) is opened and
+# appends one row to the same Google Sheet, in the same column order.
+# Self-contained: copy this file and the issue template to use it elsewhere.
+#
+# Needs repo secrets DEPLOYMENT_LOG_WEBHOOK_URL and DEPLOYMENT_LOG_WEBHOOK_SECRET.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  Append-Row:
+    if: ${{ contains(github.event.issue.body, '### Web Release Name') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build the sheet row from the issue
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from datetime import datetime, timedelta, timezone
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              issue = json.load(f)["issue"]
+
+          parts = re.split(r"^### (.+)$", issue["body"].replace("\r\n", "\n"), flags=re.M)
+          fields = {}
+          for heading, value in zip(parts[1::2], parts[2::2]):
+              value = value.strip()
+              fields.setdefault(heading.strip(), "" if value == "_No response_" else value)
+
+          def get(label):
+              return fields.get(label, "")
+
+          created = datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))
+          today = created.astimezone(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+          # Column order must match the sheet (see extract_deployment_fields.py).
+          row = [
+              issue["created_at"],                  # Timestamp
+              get("Email Address"),
+              get("Web Release Name"),              # Deployment Name / Release Name
+              get("Release Info (summary)"),
+              get("Severity/Impact"),
+              get("Deployment Date") or today,
+              get("Deployment Slot"),
+              get("Deployment type"),
+              "",                                   # Library / Package installation
+              "",                                   # Config / Setting Changes
+              "",                                   # Coordination required
+              get("Release Version / Commit ID"),
+              get("Rollback Info"),
+              "",                                   # API Deployment
+              "",                                   # Celery Deployment
+              "WEB - Marrow Web",                   # Web Deployment
+              "",                                   # Pre-deployment steps
+              "",                                   # Post-deployment steps
+              get("Other comments"),
+          ]
+          with open("row.json", "w") as f:
+              json.dump(row, f)
+          PY
+          cat row.json
+
+      - name: Append row via the Apps Script webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.DEPLOYMENT_LOG_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.DEPLOYMENT_LOG_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ] || [ -z "$WEBHOOK_SECRET" ]; then
+            echo "::error::Set the DEPLOYMENT_LOG_WEBHOOK_URL and DEPLOYMENT_LOG_WEBHOOK_SECRET repo secrets."
+            exit 1
+          fi
+          # No "-X POST": Apps Script answers with a redirect that must be
+          # followed as a GET, and -X would force POST on it too.
+          jq -c -n --arg secret "$WEBHOOK_SECRET" --slurpfile row row.json \
+            '{secret: $secret, row: $row[0]}' |
+            curl -sS -L --fail-with-body -H "Content-Type: application/json" \
+              --data-binary @- "$WEBHOOK_URL"
+
+      - name: Confirm on the issue and close it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "Logged to the deployment sheet."
+          gh issue close "$ISSUE_NUMBER"
+
+      - name: Report failure on the issue
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh issue comment "$ISSUE_NUMBER" --body "The deployment log workflow failed - check the sheet and the run before retrying - $RUN_URL"
